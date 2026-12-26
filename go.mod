@@ -1,6 +1,6 @@
 module github.com/davidmontoyago/pulumi-cloudflare-free-edge-protection
 
-go 1.26.6
+go 1.27.5
 
 require (
 	github.com/davidmontoyago/commodity-namer v0.2.0

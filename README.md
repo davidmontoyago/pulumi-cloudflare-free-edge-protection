@@ -75,7 +75,67 @@ if err != nil {
 }
 ```
 
+#### GCP integration with Cloudflare Tunnel
+
+Same Cloud Run instances, but with no public ingress: Cloudflare reaches them through a `cloudflared` connector deployed with [pulumi-gcp-fullstack](https://github.com/davidmontoyago/pulumi-gcp-fullstack). See [Tunnel connector](#tunnel-connector-connector-cloudflareconnectortunnel).
+
+```go
+// 1. Cloud Run instances with internal-only ingress and no domain mappings
+fullstack, err := gcp.NewFullStack(ctx, "my-fullstack", &gcp.FullStackArgs{
+  // ...
+  Network: &gcp.NetworkArgs{
+    DomainURL:            "myfrontend.mydomain.dev",
+    ExternalWAFConnector: gcp.ExternalWAFConnectorTunnel,
+  },
+})
+if err != nil {
+  return err
+}
+
+// 2. Edge protection routing each hostname through the tunnel to its run.app URL
+cloudflareEdgeProxy, err := cloudflare.NewEdgeProtection(ctx, "my-endpoint-edge-waf", &cloudflare.EdgeProtectionArgs{
+  Upstreams: []cloudflare.Upstream{
+    {
+      DomainURL: "myfrontend.mydomain.dev",
+      Connector: cloudflare.ConnectorTunnel,
+      OriginURL: fullstack.GetFrontendService().Uri,
+    },
+    {
+      DomainURL: "mybackend.mydomain.dev",
+      Connector: cloudflare.ConnectorTunnel,
+      OriginURL: fullstack.GetBackendService().Uri,
+      // Optional: require an Access login for /admin
+      Access: &cloudflare.AccessConfig{
+        Paths:         []string{"/admin"},
+        AllowedEmails: []string{"me@mydomain.dev"},
+      },
+    },
+  },
+  CloudflareZone: cloudflare.Zone{
+    CloudflareAccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
+    Protected:           true,
+  },
+  // Required with Access on a tunnel upstream: an existing Zero Trust organization
+  ZeroTrust: &cloudflare.ZeroTrust{TeamName: "myteam"},
+})
+if err != nil {
+  return fmt.Errorf("failed to setup cloudflare protection: %w", err)
+}
+
+// 3. cloudflared connector (Cloud Run worker pool) running with the tunnel token
+_, err = fullstack.DeployTunnelConnector(ctx, connector.Cloudflared(cloudflareEdgeProxy.GetTunnelToken()))
+if err != nil {
+  return fmt.Errorf("failed to deploy cloudflared connector: %w", err)
+}
+```
+
+The tunnel token is a secret output and is passed in memory; don't export it as a stack output.
+
 ## Architecture
+
+### DNS connector (default)
+
+The origin is publicly reachable; Cloudflare proxies a CNAME to it.
 
 ```
             Internet
@@ -96,6 +156,39 @@ if err != nil {
       App Server Container
     (e.g. Cloud Run instance)
 ```
+
+### Tunnel connector (`Connector: cloudflare.ConnectorTunnel`)
+
+The origin has no public ingress. `cloudflared` runs next to it and opens outbound-only connections to Cloudflare, which sends requests back over them.
+
+```
+               Internet
+                   │
+                   ▼
+  CNAME <tunnel-id>.cfargotunnel.com
+  proxied through Cloudflare Global Network
+  (WAF, rate limits, optional Access login)
+                   │
+                   ▼
+          Cloudflare Tunnel
+                   │  requests travel over connections
+                   │  that cloudflared opened outbound
+                   ▼
+         cloudflared connector
+ (e.g. Cloud Run worker pool, no inbound ports;
+  validates the Access JWT when Access is on)
+                   │
+                   ▼
+      Private network path to the origin
+ (e.g. Direct VPC egress + Private Google Access
+  + private run.app DNS zone)
+                   │
+                   ▼
+         App Server Container
+ (e.g. Cloud Run, internal-only ingress)
+```
+
+The origin side (`cloudflared`, network, ingress) is deployed by the cloud's own component, e.g. [pulumi-gcp-fullstack](https://github.com/davidmontoyago/pulumi-gcp-fullstack) tunnel connectors, using the token from `GetTunnelToken()`.
 
 ### Cloudflare free tier
 

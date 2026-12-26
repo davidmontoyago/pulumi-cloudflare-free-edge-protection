@@ -17,7 +17,7 @@ clean:
 GOLANGCI_LINT_VERSION := v2.13.2
 # Go version in the golangci-lint image. golangci-lint can only read export data written by the
 # Go releases it supports, and v2.13.2 can't read go1.27.2's.
-GOLANGCI_LINT_GO := go1.27.0
+GOLANGCI_LINT_GO := go1.27.5
 LINT_ARGS ?=
 
 # Pipeline: pinned image, isolated from the host toolchain.
