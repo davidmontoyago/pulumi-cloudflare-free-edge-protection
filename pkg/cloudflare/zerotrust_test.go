@@ -82,7 +82,8 @@ func TestNewEdgeProtection_ZeroTrustTunnel(t *testing.T) {
 		// Ingress rules: frontend, api /admin (Access), api, catch-all
 		tunnelConfig := edgeProtection.GetTunnelConfig()
 		require.NotNil(t, tunnelConfig)
-		config := awaitOutput(t, ctx, tunnelConfig.Config).Value.(cloudflare.ZeroTrustTunnelCloudflaredConfigConfig)
+		config := awaitOutput(t, ctx, tunnelConfig.Config).Value.(*cloudflare.ZeroTrustTunnelCloudflaredConfigConfig)
+		require.NotNil(t, config)
 		require.Len(t, config.Ingresses, 4)
 
 		frontend := config.Ingresses[0]
@@ -248,7 +249,8 @@ func TestNewEdgeProtection_ZeroTrustTunnelAccessWholeHost(t *testing.T) {
 		require.NoError(t, err)
 
 		// Without paths, the whole hostname requires Access: one rule plus the catch-all
-		config := awaitOutput(t, ctx, edgeProtection.GetTunnelConfig().Config).Value.(cloudflare.ZeroTrustTunnelCloudflaredConfigConfig)
+		config := awaitOutput(t, ctx, edgeProtection.GetTunnelConfig().Config).Value.(*cloudflare.ZeroTrustTunnelCloudflaredConfigConfig)
+		require.NotNil(t, config)
 		require.Len(t, config.Ingresses, 2)
 		api := config.Ingresses[0]
 		assert.Equal(t, testAPIDomain, *api.Hostname)
